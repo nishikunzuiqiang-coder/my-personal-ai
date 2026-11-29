@@ -1,0 +1,295 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101114">
+<title>My Personal AI</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #101114;
+  color: white;
+  font-family: -apple-system, sans-serif;
+}
+
+header {
+  padding: 20px;
+  border-bottom: 1px solid #333;
+}
+
+h2 { margin: 0 0 8px; }
+
+#status {
+  color: #aaa;
+  font-size: 13px;
+}
+
+#messages {
+  padding: 15px;
+  padding-bottom: 110px;
+}
+
+.message {
+  padding: 14px;
+  border-radius: 15px;
+  margin-bottom: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.user { background: #24466d; }
+.ai { background: #292a30; }
+
+.controls {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: #18191e;
+  padding: 12px;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 8px;
+}
+
+input {
+  flex: 1;
+  min-width: 0;
+  background: #292a30;
+  border: 1px solid #444;
+  border-radius: 12px;
+  padding: 14px;
+  color: white;
+  font-size: 16px;
+}
+
+button {
+  background: #3679d5;
+  border: 0;
+  color: white;
+  padding: 12px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+.top-button {
+  margin: 8px 5px 0 0;
+}
+
+</style>
+</head>
+
+<body>
+
+<header>
+  <h2>My Personal AI</h2>
+  <div id="status">AIはまだ起動していません</div>
+  <button class="top-button" id="load">AIを起動</button>
+  <button class="top-button" id="search">Google検索</button>
+  <button class="top-button" id="clear">履歴を消去</button>
+</header>
+
+<div id="messages"></div>
+
+<div class="controls">
+  <input id="input" placeholder="AIに質問する...">
+  <button id="send">送信</button>
+</div>
+
+<script type="module">
+import { CreateMLCEngine }
+from "https://esm.run/@mlc-ai/web-llm";
+
+const MODEL =
+"Llama-3.2-1B-Instruct-q4f16_1-MLC";
+
+let engine = null;
+let busy = false;
+
+const status = document.getElementById("status");
+const messages = document.getElementById("messages");
+const input = document.getElementById("input");
+
+let history = [];
+
+try {
+  history = JSON.parse(
+    localStorage.getItem("my-ai-history") || "[]"
+  );
+} catch {
+  history = [];
+}
+
+function render() {
+  messages.replaceChildren();
+
+  history.forEach(m => {
+    const box = document.createElement("div");
+    box.className = "message " +
+      (m.role === "user" ? "user" : "ai");
+
+    const label = document.createElement("b");
+    label.textContent =
+      m.role === "user" ? "あなた" : "AI";
+
+    const content = document.createElement("div");
+    content.textContent = m.content;
+
+    box.append(label, content);
+    messages.append(box);
+  });
+
+  messages.scrollTop = messages.scrollHeight;
+}
+
+function save() {
+  try {
+    localStorage.setItem(
+      "my-ai-history",
+      JSON.stringify(history.slice(-40))
+    );
+  } catch {
+    status.textContent = "履歴を保存できませんでした";
+  }
+}
+
+async function loadAI() {
+  if (engine) return engine;
+
+  if (!navigator.gpu) {
+    throw new Error(
+      "WebGPU非対応です。Safariを最新版にしてください。"
+    );
+  }
+
+  status.textContent = "AIモデルを読み込み中...";
+
+  engine = await CreateMLCEngine(
+    MODEL,
+    {
+      initProgressCallback: p => {
+        status.textContent =
+          p.text || "AIを準備しています...";
+      }
+    }
+  );
+
+  status.textContent = "AI起動完了";
+  return engine;
+}
+
+async function sendMessage() {
+  const question = input.value.trim();
+
+  if (!question || busy) return;
+
+  busy = true;
+  document.getElementById("send").disabled = true;
+
+  input.value = "";
+
+  history.push({
+    role: "user",
+    content: question
+  });
+
+  render();
+  save();
+
+  try {
+    const ai = await loadAI();
+
+    status.textContent = "AIが考えています...";
+
+    const result =
+      await ai.chat.completions.create({
+        messages: [
+          {
+            role: "system",
+            content:
+              "あなたは私専用のAIです。" +
+              "日本語で親切に、正確に回答してください。" +
+              "分からないことは分からないと言ってください。"
+          },
+          ...history.slice(-12)
+        ],
+        temperature: 0.7,
+        max_tokens: 500
+      });
+
+    const answer =
+      result.choices[0].message.content;
+
+    history.push({
+      role: "assistant",
+      content: answer
+    });
+
+    render();
+    save();
+
+    status.textContent = "AI起動完了";
+
+  } catch (error) {
+    history.push({
+      role: "assistant",
+      content: "エラー：" + error.message
+    });
+
+    render();
+    save();
+    status.textContent = "エラーが発生しました";
+  }
+
+  busy = false;
+  document.getElementById("send").disabled = false;
+}
+
+document.getElementById("load").onclick = async () => {
+  try {
+    await loadAI();
+  } catch (e) {
+    status.textContent = e.message;
+  }
+};
+
+document.getElementById("send").onclick = sendMessage;
+
+input.addEventListener("keydown", e => {
+  if (e.key === "Enter") sendMessage();
+});
+
+document.getElementById("search").onclick = () => {
+  const q = input.value.trim();
+
+  if (!q) {
+    status.textContent = "検索したい言葉を入力してください";
+    return;
+  }
+
+  window.open(
+    "https://www.google.com/search?q=" +
+    encodeURIComponent(q),
+    "_blank"
+  );
+};
+
+document.getElementById("clear").onclick = () => {
+  if (!confirm("会話履歴を消しますか？")) return;
+
+  history = [];
+  save();
+  render();
+};
+
+render();
+</script>
+
+</body>
+</html>
