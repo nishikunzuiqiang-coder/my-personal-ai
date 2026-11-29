@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#101114">
-<title>My Personal AI</title>
+<title>My Personal AI (Cloud Edition)</title>
 
 <style>
 * { box-sizing: border-box; }
@@ -20,20 +20,25 @@ header {
   position: sticky;
   top: 0;
   z-index: 10;
-  background: rgba(16, 17, 20, 0.92);
+  background: rgba(16, 17, 20, 0.94);
   backdrop-filter: blur(8px);
-  padding: 16px 20px;
+  padding: 14px 16px;
   border-bottom: 1px solid #2b2d36;
 }
 
+.header-inner {
+  max-width: 820px;
+  margin: 0 auto;
+}
+
 h2 {
-  margin: 0 0 6px;
-  font-size: 20px;
+  margin: 0 0 4px;
+  font-size: 19px;
 }
 
 #status {
   color: #9ca3af;
-  font-size: 13px;
+  font-size: 12px;
   min-height: 18px;
 }
 
@@ -42,6 +47,50 @@ h2 {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 10px;
+}
+
+details.settings {
+  margin-top: 10px;
+  background: #181a20;
+  border: 1px solid #2d303b;
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+details.settings summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: #d1d5db;
+}
+
+.field {
+  margin-top: 10px;
+}
+
+.field label {
+  display: block;
+  font-size: 12px;
+  color: #9ca3af;
+  margin-bottom: 4px;
+}
+
+.field input,
+.field select,
+.field textarea {
+  width: 100%;
+  background: #24262f;
+  border: 1px solid #3f4352;
+  border-radius: 10px;
+  padding: 10px 12px;
+  color: #fff;
+  font-size: 14px;
+  font-family: inherit;
+}
+
+.field textarea {
+  min-height: 68px;
+  resize: vertical;
 }
 
 #messages {
@@ -64,7 +113,7 @@ h2 {
   display: block;
   margin-bottom: 4px;
   font-size: 12px;
-  opacity: 0.8;
+  opacity: 0.78;
 }
 
 .user {
@@ -95,7 +144,7 @@ h2 {
   gap: 8px;
 }
 
-input {
+#input {
   flex: 1;
   min-width: 0;
   background: #292a30;
@@ -107,7 +156,7 @@ input {
   outline: none;
 }
 
-input:focus {
+#input:focus {
   border-color: #4c8df6;
 }
 
@@ -115,7 +164,7 @@ button {
   background: #3679d5;
   border: 0;
   color: white;
-  padding: 11px 14px;
+  padding: 10px 14px;
   border-radius: 12px;
   font-size: 14px;
   font-weight: 600;
@@ -139,18 +188,55 @@ button.secondary {
 button.secondary:hover {
   background: #363a48;
 }
+
+button.stop {
+  background: #b93838;
+}
+
+button.stop:hover {
+  background: #cf4444;
+}
 </style>
 </head>
 
 <body>
 
 <header>
-  <h2>My Personal AI</h2>
-  <div id="status">AIはまだ起動していません（モデル: Qwen2.5-1.5B）</div>
-  <div class="button-row">
-    <button id="load">AIを起動</button>
-    <button class="secondary" id="search">Google検索</button>
-    <button class="secondary" id="clear">履歴を消去</button>
+  <div class="header-inner">
+    <h2>My Personal AI</h2>
+    <div id="status">APIキーを設定するとすぐ使えます</div>
+
+    <div class="button-row">
+      <button class="secondary" id="toggle-settings">API・キャラ設定</button>
+      <button class="secondary" id="search">Google検索</button>
+      <button class="secondary" id="clear">履歴を消去</button>
+    </div>
+
+    <details class="settings" id="settings-panel">
+      <summary>設定（APIキー・モデル・性格）</summary>
+
+      <div class="field">
+        <label for="api-key">Groq APIキー（iPhone内にのみ保存されます）</label>
+        <input id="api-key" type="password" placeholder="gsk_..." autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label for="model-select">モデル</label>
+        <select id="model-select">
+          <option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile（超賢い・おすすめ）</option>
+          <option value="llama-3.1-8b-instant">llama-3.1-8b-instant（かなり高速・軽量）</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="system-prompt">システムプロンプト（AIの性格・ルール）</label>
+        <textarea id="system-prompt"></textarea>
+      </div>
+
+      <div class="button-row">
+        <button id="save-settings">設定を保存</button>
+      </div>
+    </details>
   </div>
 </header>
 
@@ -160,35 +246,73 @@ button.secondary:hover {
   <div class="controls-inner">
     <input id="input" placeholder="AIに質問する..." autocomplete="off">
     <button id="send">送信</button>
+    <button class="stop" id="stop" style="display:none;">停止</button>
   </div>
 </div>
 
-<script type="module">
-import { CreateMLCEngine } from "https://esm.run/@mlc-ai/web-llm";
+<script>
+const STORAGE_HISTORY = "my-ai-history-v2";
+const STORAGE_SETTINGS = "my-ai-settings-v2";
 
-// 端末メモリに余裕があれば "Qwen2.5-3B-Instruct-q4f16_1-MLC" も試せます
-const MODEL = "Qwen2.5-1.5B-Instruct-q4f16_1-MLC";
-
-let engine = null;
-let busy = false;
+const DEFAULT_SYSTEM =
+  "あなたは私専用の超優秀なAIアシスタントです。" +
+  "自然で分かりやすい日本語で、的確かつ親切に回答してください。" +
+  "日本の文化やネットの話題にも柔軟に対応しつつ、確信がないことやリアルタイムの最新情報は知ったかぶりせず伝えてください。";
 
 const statusEl = document.getElementById("status");
 const messagesEl = document.getElementById("messages");
 const inputEl = document.getElementById("input");
 const sendBtn = document.getElementById("send");
-const loadBtn = document.getElementById("load");
+const stopBtn = document.getElementById("stop");
+const settingsPanel = document.getElementById("settings-panel");
+const toggleSettingsBtn = document.getElementById("toggle-settings");
+const apiKeyInput = document.getElementById("api-key");
+const modelSelect = document.getElementById("model-select");
+const systemPromptInput = document.getElementById("system-prompt");
+const saveSettingsBtn = document.getElementById("save-settings");
 
 let history = [];
+let abortController = null;
+let busy = false;
+
+let settings = {
+  apiKey: "",
+  model: "llama-3.3-70b-versatile",
+  systemPrompt: DEFAULT_SYSTEM
+};
 
 try {
-  const parsed = JSON.parse(localStorage.getItem("my-ai-history") || "[]");
-  if (Array.isArray(parsed)) {
-    history = parsed.filter(
+  const savedSettings = JSON.parse(localStorage.getItem(STORAGE_SETTINGS) || "{}");
+  settings = {
+    apiKey: typeof savedSettings.apiKey === "string" ? savedSettings.apiKey : "",
+    model: typeof savedSettings.model === "string" ? savedSettings.model : "llama-3.3-70b-versatile",
+    systemPrompt:
+      typeof savedSettings.systemPrompt === "string" && savedSettings.systemPrompt.trim()
+        ? savedSettings.systemPrompt
+        : DEFAULT_SYSTEM
+  };
+} catch {}
+
+try {
+  const savedHistory = JSON.parse(localStorage.getItem(STORAGE_HISTORY) || "[]");
+  if (Array.isArray(savedHistory)) {
+    history = savedHistory.filter(
       m => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string"
     );
   }
 } catch {
   history = [];
+}
+
+apiKeyInput.value = settings.apiKey;
+modelSelect.value = settings.model;
+systemPromptInput.value = settings.systemPrompt;
+
+if (!settings.apiKey) {
+  settingsPanel.open = true;
+  statusEl.textContent = "上の「設定」からGroq APIキーを入力して保存してください";
+} else {
+  statusEl.textContent = `準備完了（${settings.model}）`;
 }
 
 function scrollToBottom() {
@@ -221,113 +345,154 @@ function render() {
   scrollToBottom();
 }
 
-function save() {
+function saveHistory() {
   try {
-    localStorage.setItem("my-ai-history", JSON.stringify(history.slice(-40)));
+    localStorage.setItem(STORAGE_HISTORY, JSON.stringify(history.slice(-40)));
   } catch {
     statusEl.textContent = "履歴を保存できませんでした";
   }
 }
 
-async function loadAI() {
-  if (engine) return engine;
-
-  if (!navigator.gpu) {
-    throw new Error("WebGPU非対応です。対応ブラウザ（最新版Safari / Chromeなど）をお使いください。");
-  }
-
-  loadBtn.disabled = true;
-  statusEl.textContent = "AIモデルを読み込み中...";
+function saveSettings() {
+  settings.apiKey = apiKeyInput.value.trim();
+  settings.model = modelSelect.value;
+  settings.systemPrompt = systemPromptInput.value.trim() || DEFAULT_SYSTEM;
 
   try {
-    engine = await CreateMLCEngine(MODEL, {
-      initProgressCallback: p => {
-        statusEl.textContent = p.text || "AIを準備しています...";
-      }
-    });
-    statusEl.textContent = `AI起動完了（${MODEL}）`;
-    return engine;
-  } catch (err) {
-    loadBtn.disabled = false;
-    throw err;
+    localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(settings));
+    if (settings.apiKey) {
+      settingsPanel.open = false;
+      statusEl.textContent = `設定を保存しました（${settings.model}）`;
+    } else {
+      statusEl.textContent = "APIキーが空です。キーを入力して保存してください。";
+    }
+  } catch {
+    statusEl.textContent = "設定の保存に失敗しました";
   }
 }
+
+toggleSettingsBtn.onclick = () => {
+  settingsPanel.open = !settingsPanel.open;
+};
+
+saveSettingsBtn.onclick = saveSettings;
 
 async function sendMessage() {
   const question = inputEl.value.trim();
   if (!question || busy) return;
 
+  if (!settings.apiKey) {
+    settingsPanel.open = true;
+    statusEl.textContent = "先にGroq APIキーを入力して「設定を保存」を押してください";
+    return;
+  }
+
   busy = true;
   sendBtn.disabled = true;
+  stopBtn.style.display = "inline-block";
   inputEl.value = "";
 
   history.push({ role: "user", content: question });
   render();
-  save();
+  saveHistory();
 
-  const { box: aiBox, content: aiContentEl } = createMessageElement("assistant", "...");
+  const { box: aiBox, content: aiContentEl } = createMessageElement("assistant", "考え中...");
   messagesEl.append(aiBox);
   scrollToBottom();
 
+  abortController = new AbortController();
   let fullAnswer = "";
 
   try {
-    const ai = await loadAI();
     statusEl.textContent = "AIが回答を生成中...";
 
-    const chunks = await ai.chat.completions.create({
-      messages: [
-        {
-          role: "system",
-          content:
-            "あなたは私専用のAIアシスタントです。" +
-            "自然で分かりやすい日本語で回答してください。" +
-            "確信がないことや知らない人物・最新情報は知ったかぶりせず、「分かりません」と正直に答えてください。"
-        },
-        ...history.slice(-10)
-      ],
-      temperature: 0.3,
-      max_tokens: 500,
-      stream: true
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + settings.apiKey
+      },
+      body: JSON.stringify({
+        model: settings.model,
+        messages: [
+          { role: "system", content: settings.systemPrompt },
+          ...history.slice(-14)
+        ],
+        temperature: 0.5,
+        max_tokens: 1200,
+        stream: true
+      }),
+      signal: abortController.signal
     });
 
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`APIエラー (${res.status}): ${errText}`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
     aiContentEl.textContent = "";
 
-    for await (const chunk of chunks) {
-      const delta = chunk.choices?.[0]?.delta?.content || "";
-      if (delta) {
-        fullAnswer += delta;
-        aiContentEl.textContent = fullAnswer;
-        scrollToBottom();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) continue;
+        const data = trimmed.slice(5).trim();
+        if (data === "[DONE]") break;
+
+        try {
+          const json = JSON.parse(data);
+          const delta = json.choices?.[0]?.delta?.content || "";
+          if (delta) {
+            fullAnswer += delta;
+            aiContentEl.textContent = fullAnswer;
+            scrollToBottom();
+          }
+        } catch {}
       }
     }
 
     if (!fullAnswer.trim()) {
-      fullAnswer = "うまく返答を生成できませんでした。別の聞き方で試してみてください。";
+      fullAnswer = "（応答が空でした）";
       aiContentEl.textContent = fullAnswer;
     }
 
     history.push({ role: "assistant", content: fullAnswer });
-    save();
-    statusEl.textContent = `AI起動完了（${MODEL}）`;
-  } catch (error) {
-    const errText = "エラー：" + (error?.message || String(error));
-    aiContentEl.textContent = errText;
-    history.push({ role: "assistant", content: errText });
-    save();
-    statusEl.textContent = "エラーが発生しました";
+    saveHistory();
+    statusEl.textContent = `完了（${settings.model}）`;
+  } catch (err) {
+    if (err.name === "AbortError") {
+      const stoppedText = fullAnswer ? fullAnswer + "\n\n[停止しました]" : "[停止しました]";
+      aiContentEl.textContent = stoppedText;
+      history.push({ role: "assistant", content: stoppedText });
+      saveHistory();
+      statusEl.textContent = "生成を停止しました";
+    } else {
+      const errMsg = "エラー：" + (err?.message || String(err));
+      aiContentEl.textContent = errMsg;
+      statusEl.textContent = "エラーが発生しました";
+    }
   } finally {
     busy = false;
+    abortController = null;
     sendBtn.disabled = false;
+    stopBtn.style.display = "none";
     inputEl.focus();
   }
 }
 
-loadBtn.onclick = async () => {
-  try {
-    await loadAI();
-  } catch (e) {
-    statusEl.textContent = e.message;
+stopBtn.onclick = () => {
+  if (abortController) {
+    abortController.abort();
   }
 };
 
@@ -341,7 +506,11 @@ inputEl.addEventListener("keydown", e => {
 });
 
 document.getElementById("search").onclick = () => {
-  const q = inputEl.value.trim();
+  let q = inputEl.value.trim();
+  if (!q) {
+    const lastUser = [...history].reverse().find(m => m.role === "user");
+    q = lastUser ? lastUser.content : "";
+  }
   if (!q) {
     statusEl.textContent = "検索したい言葉を入力してください";
     return;
@@ -353,8 +522,9 @@ document.getElementById("clear").onclick = () => {
   if (busy) return;
   if (!confirm("会話履歴を消しますか？")) return;
   history = [];
-  save();
+  saveHistory();
   render();
+  statusEl.textContent = "履歴を消去しました";
 };
 
 render();
